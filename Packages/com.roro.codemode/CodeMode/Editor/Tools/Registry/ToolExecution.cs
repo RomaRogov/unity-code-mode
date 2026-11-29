@@ -5,6 +5,7 @@ using System.Reflection;
 using System.Threading;
 using System.Threading.Tasks;
 using CodeMode.Editor.Server;
+using CodeMode.Editor.Utilities;
 using Newtonsoft.Json;
 using UnityEditor;
 using UnityEngine;
@@ -68,6 +69,13 @@ namespace CodeMode.Editor.Tools.Registry
             }
         }
 
+        // Enqueue + wake: an unfocused editor otherwise drains the queue only when it next happens to tick.
+        private void Enqueue(Action action)
+        {
+            _pendingActions.Enqueue(action);
+            EditorAsync.WakeMainLoop();
+        }
+
         /// <summary>
         /// Runs a function on the Unity main thread via the EditorApplication.update queue.
         /// Returns a Task that completes with the function's result.
@@ -75,7 +83,7 @@ namespace CodeMode.Editor.Tools.Registry
         public Task<T> RunOnMainThread<T>(Func<T> func)
         {
             var tcs = new TaskCompletionSource<T>();
-            _pendingActions.Enqueue(() =>
+            Enqueue(() =>
             {
                 try { tcs.SetResult(func()); }
                 catch (Exception ex) { tcs.SetException(ex); }
@@ -96,7 +104,7 @@ namespace CodeMode.Editor.Tools.Registry
 
         private Task<RouteResult> ExecuteFireAndForget(ToolMetadata metadata, string toolName, RequestContext context)
         {
-            _pendingActions.Enqueue(() =>
+            Enqueue(() =>
             {
                 try
                 {
@@ -126,7 +134,7 @@ namespace CodeMode.Editor.Tools.Registry
         {
             var tcs = new TaskCompletionSource<RouteResult>();
 
-            _pendingActions.Enqueue(() =>
+            Enqueue(() =>
             {
                 // Propagate any fire-and-forget error from a previous call before running this one
                 var pendingError = Interlocked.Exchange(ref _pendingFireAndForgetError, null);

@@ -94,10 +94,11 @@ namespace CodeMode.Editor.Server
             var request = context.Request;
             var response = context.Response;
 
-            Log($"{request.HttpMethod} {request.Url.PathAndQuery}");
-
             try
             {
+                // Inside try: a throwing log subscriber must never skip response.Close() (hung client).
+                Log($"{request.HttpMethod} {request.Url.PathAndQuery}");
+
                 response.Headers.Add("Access-Control-Allow-Origin", "*");
                 response.Headers.Add("Access-Control-Allow-Methods", "GET, POST, OPTIONS");
                 response.Headers.Add("Access-Control-Allow-Headers", "Content-Type");
@@ -132,7 +133,8 @@ namespace CodeMode.Editor.Server
             }
         }
 
-        private void Log(string message) => OnLog?.Invoke(message);
-        private void LogError(string message) => OnError?.Invoke(message);
+        // Called from thread-pool threads; subscriber faults must not kill the accept loop or a request.
+        private void Log(string message) { try { OnLog?.Invoke(message); } catch { } }
+        private void LogError(string message) { try { OnError?.Invoke(message); } catch { } }
     }
 }
