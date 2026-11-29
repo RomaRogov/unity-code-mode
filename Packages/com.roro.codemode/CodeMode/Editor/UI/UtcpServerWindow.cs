@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
 using CodeMode.Editor.Config;
 using UnityEditor;
@@ -47,14 +48,25 @@ namespace CodeMode.Editor.UI
             }
         }
 
+        // OnServerLog fires on HTTP thread-pool threads: only enqueue here.
+        // Repaint() off the main thread throws and used to hang every request.
+        private readonly ConcurrentQueue<LogEntry> _incomingLogs = new ConcurrentQueue<LogEntry>();
+
         private void OnServerLog(string message)
         {
-            _logs.Add(new LogEntry { time = DateTime.Now, message = message });
+            _incomingLogs.Enqueue(new LogEntry { time = DateTime.Now, message = message });
+        }
 
-            while (_logs.Count > MaxLogs)
-            {
-                _logs.RemoveAt(0);
-            }
+        // Main thread, ~10 Hz.
+        private void OnInspectorUpdate()
+        {
+            if (_incomingLogs.IsEmpty) return;
+
+            while (_incomingLogs.TryDequeue(out var entry))
+                _logs.Add(entry);
+
+            if (_logs.Count > MaxLogs)
+                _logs.RemoveRange(0, _logs.Count - MaxLogs);
 
             Repaint();
         }
